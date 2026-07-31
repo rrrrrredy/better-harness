@@ -12,7 +12,7 @@ import {
   collectSessionSelectionEntries,
 } from "./selection-plan.mjs";
 
-const HELP = `Usage: node scripts/session-analysis/selection-profile.mjs --workspace <target> [options]
+const HELP = `Usage: better-harness harness selection-profile --workspace <target> [options]
 
 Build a privacy-safe full-population fact profile that an AI can use to author
 a declarative session selection plan. Raw prompts, commands, paths, and session
@@ -28,7 +28,7 @@ Options:
   --concurrency <n>         Fact-read concurrency from 1 to 16 (default: 4)
   --output <path>           Write JSON profile and emit a compact result envelope
   --snapshot <path>         Write the private numeric-fact snapshot for source reuse
-  --help                    Show this help
+  -h, --help                Show this help
 `;
 
 function positiveInteger(value, fallback) {

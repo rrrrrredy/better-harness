@@ -464,13 +464,13 @@ function renderHuman(result) {
 }
 
 export async function main(argv = process.argv.slice(2)) {
+  if (argv.includes("--help") || argv.includes("-h")) {
+    process.stdout.write(HELP);
+    return 0;
+  }
   let options;
   try {
     options = parseArgs(argv);
-    if (options.help) {
-      process.stdout.write(HELP);
-      return 0;
-    }
     const result = await renderReport(options);
     process.stdout.write(options.json ? `${JSON.stringify(result, null, 2)}\n` : renderHuman(result));
     return 0;

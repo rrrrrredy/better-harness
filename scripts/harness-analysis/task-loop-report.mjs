@@ -3986,9 +3986,12 @@ export function validateTaskLoopFindings(data) {
   return errors;
 }
 
-const HELP = `Usage: node scripts/harness-analysis/task-loop-report.mjs --source <report.source.json> --findings <findings.json> [--project-name <name>] [--no-write] [--json]
+const HELP = `Usage: better-harness harness task-loop-report --source <report.source.json> --findings <findings.json> [--project-name <name>] [--no-write] [--json]
 
 Project privacy-safe task-loop findings from a reviewed combined-walkthrough evidence envelope.
+
+Options:
+  -h, --help  Show this help
 `;
 
 function parseArgs(argv) {
@@ -4005,11 +4008,11 @@ function parseArgs(argv) {
 }
 
 export async function main(argv = process.argv.slice(2)) {
-  const options = parseArgs(argv);
-  if (options.help) {
+  if (argv.includes("--help") || argv.includes("-h")) {
     process.stdout.write(HELP);
     return 0;
   }
+  const options = parseArgs(argv);
   if (!options.source || !options.findings) throw new Error("--source and --findings are required");
   const source = JSON.parse(readFileSync(path.resolve(options.source), "utf8"));
   const findings = projectTaskLoopFindings(source, { projectName: options["project-name"] });

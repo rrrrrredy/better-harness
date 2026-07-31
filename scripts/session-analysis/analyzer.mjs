@@ -307,14 +307,16 @@ export async function main(argv = process.argv.slice(2), dependencies = {}) {
         ]
       : [];
     stdout.write([
-      `Usage: session-analysis${command ? ` ${command}` : " <command>"} --platform <qoder|codex|claude|cursor|qwen|copilot|pi|workbuddy> --workspace <path> [options]`,
+      `Usage: better-harness session-analysis${command ? ` ${command}` : " <command>"} --platform <qoder|codex|claude|cursor|qwen|copilot|pi|workbuddy> --workspace <path> [options]`,
       "",
       "Commands: sources, sessions, facets, insights, facts, file-reads, show, events, claude-facets",
       ...factsOptions,
       ...eventOptions,
       ...claudeOptions,
       "",
-      "Options: --workbuddy-home <dir> overrides the WorkBuddy data root (default: ~/.workbuddy).",
+      "Options:",
+      "  --workbuddy-home <dir> overrides the WorkBuddy data root (default: ~/.workbuddy).",
+      "  -h, --help shows this help without reading session evidence.",
       "",
       "Use facts --debug only for local diagnosis; it exposes raw session ids and must not be passed to report agents.",
     ].join("\n") + "\n");

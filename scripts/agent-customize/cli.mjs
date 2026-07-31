@@ -11,6 +11,7 @@ function usage() {
     "Collect configured agent-customize inventory for one provider as JSON.",
     "Provider home overrides: --cursor-home, --qoder-home, --codex-home, --claude-home,",
     "--qwen-home, --copilot-home, --pi-home, --workbuddy-home, --claude-state, --codex-app-path, --qoder-shared-client-cache-root.",
+    "-h, --help shows this help without reading provider inventory sources.",
     "",
   ].join("\n");
 }

@@ -11,10 +11,17 @@ export function parseArgs(argv) {
   // flag such as `--json` or `--platform` must be parsed as an option, not
   // mistaken for the command. Consumers apply their own default command.
   const command = args.length > 0 && !args[0].startsWith("-") ? args.shift() : undefined;
-  const options = { _: [] };
+  const options = {
+    _: [],
+    ...(args.includes("--help") || args.includes("-h") ? { help: true } : {}),
+  };
 
   for (let index = 0; index < args.length; index += 1) {
     const arg = args[index];
+    if (arg === "-h") {
+      options.help = true;
+      continue;
+    }
     if (!arg.startsWith("--")) {
       options._.push(arg);
       continue;

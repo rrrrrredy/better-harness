@@ -11,6 +11,23 @@ const DEFAULT_VERSION = "v5";
 const DEFAULT_BENCHMARK_ITERATIONS = 80;
 const CLASSIFIER_VERSIONS = ["v1", "v2", "v3", "v4", "v5"];
 
+const HELP = `Usage: better-harness dependency-governance [options]
+
+Detect dependency files, update automation, audit signals, and stale evidence.
+
+Options:
+  --cwd <path>                 Repository root (default: current directory)
+  --version <v1|v2|v3|v4|v5> Classifier version (default: v5)
+  --now <date>                 Reference time for staleness checks
+  --stale-days <n>            Staleness threshold (default: 180)
+  --benchmark                  Benchmark classifier versions
+  --synthetic-packages <n>    Synthetic package count for benchmarks
+  --synthetic-fillers <n>     Synthetic filler path count for benchmarks
+  --iterations <n>            Benchmark iteration count
+  --json                      Emit JSON
+  -h, --help                  Show this help
+`;
+
 const MANIFEST_BASENAMES = new Set([
   "package.json",
   "go.mod",
@@ -791,6 +808,10 @@ function printBenchmark(benchmark) {
 }
 
 export async function main(argv = process.argv.slice(2)) {
+  if (argv.includes("--help") || argv.includes("-h")) {
+    process.stdout.write(HELP);
+    return;
+  }
   const args = parseArgs(argv);
   const version = args.version ?? DEFAULT_VERSION;
   if (!CLASSIFIER_VERSIONS.includes(version)) {

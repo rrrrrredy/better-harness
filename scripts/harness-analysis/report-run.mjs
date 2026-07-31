@@ -28,6 +28,7 @@ Options:
   --replace-canvas         Replace that exact canvas.json when overwrite was explicitly authorized
   --include-global-capabilities
                            Include authorized user/global capability metadata
+  -h, --help               Show this help
 `;
 
 function clone(value) {

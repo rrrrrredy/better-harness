@@ -28,6 +28,7 @@ Options:
   --replace-canvas         Replace that canvas.json when explicitly authorized
   --format json            JSON only
   --json                   Emit JSON
+  -h, --help               Show this help
 `;
 
 const ALLOWED = new Set([

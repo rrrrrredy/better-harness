@@ -6,6 +6,28 @@ import { applyCheckupPlan } from "./apply.mjs";
 import { buildCheckupPlan } from "./plan.mjs";
 import { runCheckupScan } from "./scan.mjs";
 
+const HELP = `Usage: better-harness harness checkup [scan|plan|apply] [options]
+
+Inspect configured agent assets and observed use before proposing disable-first
+cleanup actions. Scan and plan are read-only; apply requires a saved plan,
+matching digest, and explicit action ids.
+
+Options:
+  --phase <scan|plan|apply>       Checkup phase (default: scan)
+  --provider <name>              qoder, codex, claude, cursor, qwen, copilot, pi, or workbuddy
+  --workspace <path>             Target workspace
+  --selection <strategy>         Session selection strategy
+  --since <date> --until <date>  Freeze the observation window
+  --window-days <n>              Relative observation window
+  --limit <n>                    Session limit
+  --include-global-capabilities  Include authorized global capability metadata
+  --plan <path>                  Saved plan for apply
+  --confirm-plan-digest <digest> Confirm the exact saved plan
+  --action-ids <ids>             Comma-separated actions to apply
+  --json                         Emit JSON
+  -h, --help                     Show this help
+`;
+
 function optionsFromArgs(options) {
   return {
     provider: options.provider,
@@ -135,6 +157,10 @@ async function readPlan(filePath) {
 
 export async function main(argv = process.argv.slice(2), dependencies = {}) {
   const { command, options } = parseArgs(argv);
+  if (options.help) {
+    process.stdout.write(HELP);
+    return null;
+  }
   const phase = options.phase ?? command ?? "scan";
   if (!new Set(["scan", "plan", "apply"]).has(phase)) {
     throw new Error(`Unsupported checkup phase: ${phase}. Supported phases: scan, plan, apply.`);

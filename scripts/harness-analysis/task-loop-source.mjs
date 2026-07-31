@@ -73,7 +73,7 @@ const REQUIRED_SOFTWARE_FLUENCY_CAPABILITIES = Object.freeze([
   "safe-change",
 ]);
 
-const HELP = `Usage: node scripts/harness-analysis/task-loop-source.mjs --workspace <target> --source <report.source.json> [options]
+const HELP = `Usage: better-harness harness source --workspace <target> --source <report.source.json> [options]
 
 Create a conservative Agent Work Loop report-source candidate from normalized
 Qoder, Codex, Claude, Cursor, Qwen, Copilot, Pi, or WorkBuddy sessions. It retains privacy-safe episode, change, validation,
@@ -100,6 +100,7 @@ Options:
   --checkup-scan <path>         Explicit Checkup scan JSON to validate and include
   --previous-findings <path>    Explicit prior findings.json for learning-capture continuity
   --json                        Emit a compact JSON summary (default)
+  -h, --help                    Show this help
 `;
 
 function rows(value) {
@@ -1266,11 +1267,11 @@ export async function createTaskLoopSourceFromSessions(options = {}) {
 }
 
 async function main(argv = process.argv.slice(2)) {
-  const options = parseArgs(argv);
-  if (options.help) {
+  if (argv.includes("--help") || argv.includes("-h")) {
     process.stdout.write(HELP);
     return;
   }
+  const options = parseArgs(argv);
   if (!options.workspace) throw new Error("--workspace is required");
   if (!options.source) throw new Error("--source is required");
   const { source, selection } = await createTaskLoopSourceFromSessions(options);

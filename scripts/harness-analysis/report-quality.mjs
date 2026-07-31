@@ -4,6 +4,17 @@ import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 
+const HELP = `Usage: better-harness harness report-quality [options]
+
+Validate a Harness Markdown report or Qoder Canvas against readiness contracts.
+When neither input option is supplied, the report is read from stdin.
+
+Options:
+  --report <path>  Validate a Markdown report
+  --canvas <path>  Validate a Qoder Canvas module
+  -h, --help       Show this help
+`;
+
 const REQUIRED_SECTIONS = [
   "Executive Verdict",
   "Evidence Boundary",
@@ -1188,6 +1199,11 @@ function parseArgs(argv) {
 }
 
 export function main(argv = process.argv.slice(2)) {
+  if (argv.includes("--help") || argv.includes("-h")) {
+    process.stdout.write(HELP);
+    process.exitCode = 0;
+    return;
+  }
   const args = parseArgs(argv);
   const input = args.report || args.canvas
     ? readFileSync(resolve(String(args.report ?? args.canvas)), "utf8")

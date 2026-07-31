@@ -29,6 +29,27 @@ import {
 import { hasSyntheticEvidenceAlias } from "./ai-fix-prompt.mjs";
 import { findingTargetErrors } from "../workspace-topology/index.mjs";
 
+const HELP = `Usage: better-harness harness validate-canvas --canvas <path> [options]
+
+Validate Qoder Canvas output, findings parity, SDK boundaries, and optional
+preview or browser smoke checks.
+
+Options:
+  --canvas <path>             Canvas module to validate
+  --report <path>             Optional Markdown report for parity checks
+  --findings <path>           Findings JSON input
+  --repo-root <path>          Repository root for path resolution
+  --sdk-root <path>           Canvas SDK runtime root
+  --sdk-media <path>          Canvas SDK media root
+  --sdk-declarations <path>   Canvas SDK declaration file
+  --platform <name>           Host platform
+  --preview                   Run the preview smoke check
+  --browser                   Run the browser smoke check
+  --chrome-path <path>        Chrome executable for browser smoke
+  --json                      Accepted compatibility flag; output is always JSON
+  -h, --help                  Show this help
+`;
+
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const defaultRepoRoot = path.resolve(__dirname, "../..");
 
@@ -2001,6 +2022,10 @@ function parseArgs(argv) {
 }
 
 export async function main(argv = process.argv.slice(2)) {
+  if (argv.includes("--help") || argv.includes("-h")) {
+    process.stdout.write(HELP);
+    return;
+  }
   const args = parseArgs(argv);
   const result = await validateHarnessCanvasArtifacts(args);
   process.stdout.write(`${JSON.stringify(result, null, 2)}\n`);

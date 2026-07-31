@@ -20,9 +20,12 @@ import {
 const LOCK_TIMEOUT_MS = 5_000;
 const STALE_LOCK_MS = 10 * 60_000;
 
-const HELP = `Usage: node scripts/harness-analysis/record-fix-output.mjs --workspace <root> --findings <findings.json> --finding-id <id> --expected-revision <n> --result <fix-output.json> [--consume-result] [--json]
+const HELP = `Usage: better-harness harness record-fix-output --workspace <root> --findings <findings.json> --finding-id <id> --expected-revision <n> --result <fix-output.json> [--consume-result] [--json]
 
 Record the latest verified output, AI-authored Assignment Summary, and optional independent repair review for one current Agent Work Loop finding.
+
+Options:
+  -h, --help  Show this help
 `;
 
 function parseArgs(argv) {
@@ -260,11 +263,11 @@ export async function recordFixOutput({
 }
 
 export async function main(argv = process.argv.slice(2)) {
-  const options = parseArgs(argv);
-  if (options.help) {
+  if (argv.includes("--help") || argv.includes("-h")) {
     process.stdout.write(HELP);
     return 0;
   }
+  const options = parseArgs(argv);
   for (const field of ["workspace", "findings", "finding-id", "expected-revision", "result"]) {
     if (options[field] === undefined) throw new Error(`--${field} is required`);
   }

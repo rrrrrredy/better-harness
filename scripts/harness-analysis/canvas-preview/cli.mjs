@@ -78,11 +78,11 @@ export async function main(
     repoRoot = defaultRepoRoot,
   } = {},
 ) {
-  const options = parseArgs(argv);
-  if (options.help) {
+  if (argv.includes("--help") || argv.includes("-h")) {
     process.stdout.write(CANVAS_PREVIEW_HELP);
     return;
   }
+  const options = parseArgs(argv);
 
   const fixture = options.canvasPath ? null : await createDefaultFixture({ repoRoot });
   const requestedCanvasPath = options.canvasPath ? path.resolve(process.cwd(), options.canvasPath) : null;

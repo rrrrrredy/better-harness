@@ -2,6 +2,21 @@
 
 import { analyzeCloc } from "./analyze.mjs";
 
+const HELP = `Usage: better-harness cloc [path ...] [options]
+
+Count code, comments, and blank lines in a repository or selected paths.
+
+Options:
+  --cwd <path>       Repository root (default: current directory)
+  --workers <n>      Worker count
+  --no-git           Discover files without Git
+  --tracked-only     Count only tracked files
+  --markdown-code    Include Markdown code blocks
+  --files            Include counted file details
+  --json             Emit JSON
+  -h, --help         Show this help
+`;
+
 function parseArgs(argv = process.argv.slice(2)) {
   const args = { _: [] };
   for (let index = 0; index < argv.length; index += 1) {
@@ -46,6 +61,10 @@ function printTextReport(report) {
 }
 
 export async function main(argv = process.argv.slice(2)) {
+  if (argv.includes("--help") || argv.includes("-h")) {
+    process.stdout.write(HELP);
+    return;
+  }
   const args = parseArgs(argv);
   const report = await analyzeCloc({
     cwd: args.cwd,

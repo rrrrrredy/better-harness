@@ -5,8 +5,7 @@ import { fileURLToPath } from "node:url";
 
 import { resolveWorkspaceTopology } from "./index.mjs";
 
-const HELP = `Usage:
-  workspace-topology --workspace <path> [--json]
+const HELP = `Usage: better-harness harness workspace-topology --workspace <path> [--json]
 
 Options:
   --workspace <path>                 Workspace root or package target.
@@ -15,10 +14,13 @@ Options:
   --max-instruction-scopes <n>       Maximum retained instruction scopes.
   --format <text|json>               Output format (default: text).
   --json                             Alias for --format json.
-  --help                             Show this help without probing the workspace.
+  -h, --help                         Show this help without probing the workspace.
 `;
 
 export function parseArgs(argv = []) {
+  if (argv.includes("--help") || argv.includes("-h")) {
+    return { help: true };
+  }
   const options = {};
   for (let index = 0; index < argv.length; index += 1) {
     const arg = argv[index];

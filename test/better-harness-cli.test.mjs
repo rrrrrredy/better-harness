@@ -1,11 +1,154 @@
 import assert from "node:assert/strict";
-import { spawnSync } from "node:child_process";
-import { mkdtemp, mkdir, realpath, rm, symlink, writeFile } from "node:fs/promises";
+import { spawn, spawnSync } from "node:child_process";
+import { mkdtemp, mkdir, readdir, realpath, rm, symlink, writeFile } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 import test from "node:test";
+import { commandInventory } from "../scripts/better-harness-cli/registry.mjs";
 
 const cliPath = path.join(process.cwd(), "scripts", "better-harness.mjs");
+const denyNetworkUrl = `data:text/javascript,${encodeURIComponent(`
+  import childProcess from "node:child_process";
+  import dgram from "node:dgram";
+  import dns from "node:dns";
+  import dnsPromises from "node:dns/promises";
+  import http from "node:http";
+  import https from "node:https";
+  import { syncBuiltinESMExports } from "node:module";
+  import net from "node:net";
+  import path from "node:path";
+  import tls from "node:tls";
+
+  const denied = (api, code = "UNEXPECTED_NETWORK_ACCESS") => () => {
+    throw Object.assign(new Error(\`\${code}: unexpected access through \${api}\`), {
+      code,
+    });
+  };
+  const denyFunctions = (target, moduleName, names) => {
+    for (const name of names) {
+      if (typeof target[name] === "function") target[name] = denied(\`\${moduleName}.\${name}\`);
+    }
+  };
+  denyFunctions(http, "http", ["get", "request", "createServer"]);
+  denyFunctions(https, "https", ["get", "request", "createServer"]);
+  denyFunctions(net, "net", ["connect", "createConnection", "createServer"]);
+  denyFunctions(tls, "tls", ["connect", "createServer"]);
+  denyFunctions(dgram, "dgram", ["createSocket"]);
+  const dnsFunctions = [
+    "lookup", "lookupService", "resolve", "resolve4", "resolve6", "resolveAny",
+    "resolveCaa", "resolveCname", "resolveMx", "resolveNaptr", "resolveNs",
+    "resolvePtr", "resolveSoa", "resolveSrv", "resolveTxt", "reverse",
+  ];
+  denyFunctions(dns, "dns", dnsFunctions);
+  denyFunctions(dnsPromises, "dns/promises", dnsFunctions);
+  for (const name of ["fetch", "WebSocket", "EventSource"]) {
+    if (typeof globalThis[name] === "function") {
+      Object.defineProperty(globalThis, name, {
+        configurable: true,
+        writable: true,
+        value: denied(name),
+      });
+    }
+  }
+
+  const childMode = process.env.LEAF_HELP_CHILD_MODE;
+  const childFunctions = [
+    "exec", "execFile", "execFileSync", "execSync", "fork", "spawn", "spawnSync",
+  ];
+  if (childMode === "deny") {
+    for (const name of childFunctions) {
+      childProcess[name] = denied(
+        \`child_process.\${name}\`,
+        "UNEXPECTED_CHILD_PROCESS_ACCESS",
+      );
+    }
+  } else if (childMode === "root-mock") {
+    const expectedScript = path.resolve(process.env.LEAF_HELP_ALLOWED_OWNER);
+    const expectedArgs = JSON.parse(process.env.LEAF_HELP_EXPECTED_OWNER_ARGS);
+    const expectedStdout = Buffer.from(
+      process.env.LEAF_HELP_OWNER_STDOUT_BASE64,
+      "base64",
+    ).toString("utf8");
+    let dispatched = false;
+    for (const name of childFunctions.filter((name) => name !== "spawnSync")) {
+      childProcess[name] = denied(
+        \`child_process.\${name}\`,
+        "UNEXPECTED_CHILD_PROCESS_ACCESS",
+      );
+    }
+    childProcess.spawnSync = (command, args = [], options = {}) => {
+      const requestedScript = args.length > 0 ? path.resolve(String(args[0])) : "";
+      const requestedArgs = args.slice(1);
+      if (dispatched
+        || path.resolve(String(command)) !== path.resolve(process.execPath)
+        || requestedScript !== expectedScript
+        || JSON.stringify(requestedArgs) !== JSON.stringify(expectedArgs)
+        || options.cwd !== process.cwd()
+        || options.stdio !== "inherit") {
+        throw Object.assign(new Error(
+          "UNEXPECTED_CHILD_PROCESS_ACCESS: unexpected child process outside the owner dispatch",
+        ), {
+          code: "UNEXPECTED_CHILD_PROCESS_ACCESS",
+        });
+      }
+      dispatched = true;
+      process.stdout.write(expectedStdout);
+      return {
+        pid: 0,
+        output: [null, null, null],
+        stdout: null,
+        stderr: null,
+        status: 0,
+        signal: null,
+        error: undefined,
+      };
+    };
+  }
+  syncBuiltinESMExports();
+`)}`;
+const sideEffectProbeSource = `
+  import { spawnSync } from "node:child_process";
+  import { readFileSync, readdirSync, unlinkSync, writeFileSync } from "node:fs";
+  import http from "node:http";
+  import path from "node:path";
+
+  const mode = process.env.SIDE_EFFECT_PROBE_MODE;
+  if (mode === "read-workspace") {
+    readdirSync(process.cwd());
+  } else if (mode === "read-home") {
+    readdirSync(process.env.HOME);
+  } else if (mode === "read-stdin") {
+    process.stderr.write("SIDE_EFFECT_PROBE_REACHED_STDIN\\n");
+    readFileSync(0, "utf8");
+  } else if (mode === "write-delete") {
+    const output = path.join(process.cwd(), "transient-output");
+    writeFileSync(output, "created");
+    unlinkSync(output);
+  } else if (mode === "child-process") {
+    spawnSync(process.execPath, ["--version"]);
+  } else if (mode === "git-probe") {
+    spawnSync("git", ["--version"]);
+  } else if (mode === "root-child-gateway") {
+    const allowed = spawnSync(
+      process.execPath,
+      [process.env.LEAF_HELP_ALLOWED_OWNER, "--help"],
+      { cwd: process.cwd(), stdio: "inherit" },
+    );
+    if (allowed.status !== 0) {
+      throw new Error("Expected owner dispatch did not complete");
+    }
+    process.stderr.write("SIDE_EFFECT_PROBE_DISPATCHED_OWNER\\n");
+    spawnSync(process.execPath, ["--version"]);
+  } else if (mode === "network") {
+    await new Promise((resolve) => {
+      const request = http.get("http://127.0.0.1:9", resolve);
+      request.on("error", resolve);
+    });
+  } else {
+    throw new Error(\`Unknown probe mode: \${mode}\`);
+  }
+  process.stdout.write("Usage: better-harness side-effect-probe\\n");
+`;
 
 function runBetterHarness(args, options = {}) {
   return spawnSync(process.execPath, [cliPath, ...args], {
@@ -13,6 +156,126 @@ function runBetterHarness(args, options = {}) {
     encoding: "utf8",
     ...options,
   });
+}
+
+function runNodeAsync(args, options = {}) {
+  return new Promise((resolve) => {
+    const { timeoutMs = 15_000, ...spawnOptions } = options;
+    const child = spawn(process.execPath, args, {
+      cwd: process.cwd(),
+      detached: process.platform !== "win32",
+      env: process.env,
+      windowsHide: true,
+      ...spawnOptions,
+      stdio: ["pipe", "pipe", "pipe"],
+    });
+    let stdout = "";
+    let stderr = "";
+    let timedOut = false;
+    let settled = false;
+    child.stdout.setEncoding("utf8");
+    child.stderr.setEncoding("utf8");
+    child.stdout.on("data", (chunk) => {
+      stdout += chunk;
+    });
+    child.stderr.on("data", (chunk) => {
+      stderr += chunk;
+    });
+    const timer = setTimeout(() => {
+      timedOut = true;
+      if (process.platform === "win32" && child.pid) {
+        const killed = spawnSync("taskkill", ["/pid", String(child.pid), "/t", "/f"], {
+          encoding: "utf8",
+          timeout: 5_000,
+          windowsHide: true,
+        });
+        if (killed.error || killed.status !== 0) child.kill();
+      } else if (child.pid) {
+        try {
+          process.kill(-child.pid, "SIGKILL");
+        } catch {
+          child.kill();
+        }
+      } else {
+        child.kill();
+      }
+    }, timeoutMs);
+    const finish = (result) => {
+      if (settled) return;
+      settled = true;
+      clearTimeout(timer);
+      resolve({ ...result, stdout, stderr, timedOut });
+    };
+    child.on("error", (error) => finish({ status: null, signal: null, error }));
+    child.on("close", (status, signal) => finish({ status, signal }));
+  });
+}
+
+function runBetterHarnessAsync(args, options = {}) {
+  const { nodeArgs = [], ...runOptions } = options;
+  return runNodeAsync([...nodeArgs, cliPath, ...args], runOptions);
+}
+
+async function entriesUnder(root) {
+  const entries = [];
+  async function walk(directory) {
+    const children = await readdir(directory, { withFileTypes: true });
+    children.sort((left, right) => left.name.localeCompare(right.name));
+    for (const child of children) {
+      const absolute = path.join(directory, child.name);
+      const relative = path.relative(root, absolute);
+      entries.push(child.isDirectory() ? `${relative}${path.sep}` : relative);
+      if (child.isDirectory()) await walk(absolute);
+    }
+  }
+  await walk(root);
+  return entries;
+}
+
+async function mapConcurrent(items, concurrency, operation) {
+  const results = new Array(items.length);
+  let cursor = 0;
+  async function worker() {
+    while (cursor < items.length) {
+      const index = cursor;
+      cursor += 1;
+      results[index] = await operation(items[index], index);
+    }
+  }
+  await Promise.all(Array.from(
+    { length: Math.min(concurrency, items.length) },
+    () => worker(),
+  ));
+  return results;
+}
+
+function isolatedHelpEnv({ home, temp, workspace }) {
+  return {
+    ...process.env,
+    HOME: home,
+    USERPROFILE: home,
+    CODEX_HOME: path.join(home, ".codex"),
+    QODER_HOME: path.join(home, ".qoder"),
+    CLAUDE_CONFIG_DIR: path.join(home, ".claude"),
+    CURSOR_HOME: path.join(home, ".cursor"),
+    QWEN_HOME: path.join(home, ".qwen"),
+    COPILOT_HOME: path.join(home, ".copilot"),
+    PI_HOME: path.join(home, ".pi"),
+    WORKBUDDY_HOME: path.join(home, ".workbuddy"),
+    APPDATA: path.join(home, "AppData", "Roaming"),
+    LOCALAPPDATA: path.join(home, "AppData", "Local"),
+    TMP: temp,
+    TEMP: temp,
+    XDG_CONFIG_HOME: path.join(home, ".config"),
+    GIT_CEILING_DIRECTORIES: workspace,
+    FORCE_COLOR: "0",
+    NO_COLOR: "1",
+    NODE_NO_WARNINGS: "1",
+    CI: "1",
+    HTTP_PROXY: "http://127.0.0.1:9",
+    HTTPS_PROXY: "http://127.0.0.1:9",
+    NO_PROXY: "",
+  };
 }
 
 function listedSubcommands(output) {
@@ -109,6 +372,324 @@ test("delegated session-analysis and checkup help stay privacy-safe with extra o
   const sessionHelp = runBetterHarness(["session-analysis", "--help"]);
   assert.equal(sessionHelp.status, 0, sessionHelp.stderr);
   assert.match(sessionHelp.stdout, /--workbuddy-home <dir>/u);
+});
+
+test("every registered terminal command returns side-effect-free long and short help", async () => {
+  const routes = [];
+  for (const command of commandInventory().commands) {
+    const names = [command.name, ...(command.aliases ?? []).map((alias) => alias.name)];
+    if (command.kind === "direct") {
+      for (const name of names) {
+        routes.push({
+          route: [name],
+          canonicalRoute: [command.name],
+          script: command.script,
+          ownerArgs: [],
+        });
+      }
+    }
+    for (const subcommand of command.subcommands ?? []) {
+      const sharedDirectScript = command.kind === "direct" && subcommand.script === command.script;
+      for (const name of names) {
+        routes.push({
+          route: [name, subcommand.name],
+          canonicalRoute: [command.name, subcommand.name],
+          script: sharedDirectScript ? command.script : subcommand.script,
+          ownerArgs: sharedDirectScript ? [subcommand.name] : [],
+        });
+      }
+    }
+  }
+
+  const variants = [
+    {
+      label: "--help after an unknown argument",
+      outputKey: "--help",
+      args: (tripwire) => [
+        "--definitely-not-a-real-option",
+        "--help",
+        "--workspace",
+        tripwire,
+      ],
+    },
+    {
+      label: "-h after an option without a value",
+      outputKey: "-h",
+      args: () => ["--workspace", "-h"],
+    },
+  ];
+  const invocations = routes.flatMap((routeInfo) => variants.map((variant) => ({ routeInfo, variant })));
+  const root = await mkdtemp(path.join(os.tmpdir(), "better-harness-leaf-help-"));
+  const allowedSourceRoot = await realpath(process.cwd());
+
+  try {
+    const violations = [];
+    const ownerResults = await mapConcurrent(invocations, 8, async (invocation, index) => {
+      const caseRoot = path.join(root, `owner-${String(index).padStart(3, "0")}`);
+      const workspace = path.join(caseRoot, "workspace");
+      const home = path.join(caseRoot, "home");
+      const temp = path.join(caseRoot, "temp");
+      await Promise.all([
+        mkdir(workspace, { recursive: true }),
+        mkdir(home, { recursive: true }),
+        mkdir(temp, { recursive: true }),
+      ]);
+      const tripwire = path.join(caseRoot, "not-a-directory");
+      await writeFile(tripwire, "");
+      const unreadableWorkspace = path.join(tripwire, "must-not-be-read");
+      const before = await entriesUnder(caseRoot);
+      const helpArgs = invocation.variant.args(unreadableWorkspace);
+      const result = await runNodeAsync([
+        "--permission",
+        `--allow-fs-read=${allowedSourceRoot}`,
+        "--import",
+        denyNetworkUrl,
+        path.resolve(allowedSourceRoot, invocation.routeInfo.script),
+        ...invocation.routeInfo.ownerArgs,
+        ...helpArgs,
+      ], {
+        cwd: workspace,
+        env: {
+          ...isolatedHelpEnv({ home, temp, workspace }),
+          LEAF_HELP_CHILD_MODE: "deny",
+        },
+      });
+      const after = await entriesUnder(caseRoot);
+      return {
+        ...invocation,
+        result,
+        createdEntries: after.filter((entry) => !before.includes(entry)),
+        leakedPath: result.stdout.includes(unreadableWorkspace)
+          || result.stderr.includes(unreadableWorkspace),
+      };
+    });
+
+    for (const entry of ownerResults) {
+      const label = `${entry.routeInfo.canonicalRoute.join(" ")} ${entry.variant.label} owner sandbox`;
+      const expectedUsage = `Usage: better-harness ${entry.routeInfo.canonicalRoute.join(" ")}`;
+      if (entry.result.status !== 0
+        || entry.result.stderr !== ""
+        || !entry.result.stdout.startsWith(expectedUsage)
+        || !/(^|\s)-h(?:,|\s)/u.test(entry.result.stdout)
+        || entry.result.timedOut
+        || entry.createdEntries.length > 0
+        || entry.leakedPath) {
+        violations.push({
+          label,
+          status: entry.result.status,
+          signal: entry.result.signal,
+          timedOut: entry.result.timedOut,
+          stderr: entry.result.stderr.split(/\r?\n/u)[0],
+          stdout: entry.result.stdout.split(/\r?\n/u)[0],
+          expectedUsage,
+          createdEntries: entry.createdEntries,
+          leakedPath: entry.leakedPath,
+        });
+      }
+    }
+
+    const results = await mapConcurrent(invocations, 8, async (invocation, index) => {
+      const caseRoot = path.join(root, `case-${String(index).padStart(3, "0")}`);
+      const workspace = path.join(caseRoot, "workspace");
+      const home = path.join(caseRoot, "home");
+      const temp = path.join(caseRoot, "temp");
+      await Promise.all([
+        mkdir(workspace, { recursive: true }),
+        mkdir(home, { recursive: true }),
+        mkdir(temp, { recursive: true }),
+      ]);
+      const tripwire = path.join(caseRoot, "not-a-directory");
+      await writeFile(tripwire, "");
+      const unreadableWorkspace = path.join(tripwire, "must-not-be-read");
+      const before = await entriesUnder(caseRoot);
+      const helpArgs = invocation.variant.args(unreadableWorkspace);
+      const expectedOwnerArgs = [...invocation.routeInfo.ownerArgs, ...helpArgs];
+      const result = await runBetterHarnessAsync([...invocation.routeInfo.route, ...helpArgs], {
+        cwd: workspace,
+        env: {
+          ...isolatedHelpEnv({ home, temp, workspace }),
+          LEAF_HELP_CHILD_MODE: "root-mock",
+          LEAF_HELP_ALLOWED_OWNER: path.resolve(allowedSourceRoot, invocation.routeInfo.script),
+          LEAF_HELP_EXPECTED_OWNER_ARGS: JSON.stringify(expectedOwnerArgs),
+          LEAF_HELP_OWNER_STDOUT_BASE64: Buffer.from(
+            ownerResults[index].result.stdout,
+            "utf8",
+          ).toString("base64"),
+        },
+        nodeArgs: [
+          "--permission",
+          `--allow-fs-read=${allowedSourceRoot}`,
+          "--import",
+          denyNetworkUrl,
+        ],
+      });
+      const after = await entriesUnder(caseRoot);
+      return {
+        routeInfo: invocation.routeInfo,
+        variant: invocation.variant,
+        result,
+        createdEntries: after.filter((entry) => !before.includes(entry)),
+        leakedPath: result.stdout.includes(unreadableWorkspace)
+          || result.stderr.includes(unreadableWorkspace),
+      };
+    });
+
+    const outputByRoute = new Map();
+    for (const entry of results) {
+      const label = `${entry.routeInfo.route.join(" ")} ${entry.variant.label}`;
+      const expectedUsage = `Usage: better-harness ${entry.routeInfo.canonicalRoute.join(" ")}`;
+      const helpShaped = entry.result.stdout.startsWith(expectedUsage);
+      const documentsShortHelp = /(^|\s)-h(?:,|\s)/u.test(entry.result.stdout);
+      if (entry.result.status !== 0
+        || entry.result.stderr !== ""
+        || !helpShaped
+        || !documentsShortHelp
+        || entry.result.timedOut
+        || entry.createdEntries.length > 0
+        || entry.leakedPath) {
+        violations.push({
+          label,
+          status: entry.result.status,
+          signal: entry.result.signal,
+          timedOut: entry.result.timedOut,
+          stderr: entry.result.stderr.split(/\r?\n/u)[0],
+          stdout: entry.result.stdout.split(/\r?\n/u)[0],
+          expectedUsage,
+          documentsShortHelp,
+          createdEntries: entry.createdEntries,
+          leakedPath: entry.leakedPath,
+        });
+      }
+      const routeKey = entry.routeInfo.route.join("\0");
+      const outputs = outputByRoute.get(routeKey) ?? {};
+      outputs[entry.variant.outputKey] = entry.result.stdout;
+      outputByRoute.set(routeKey, outputs);
+    }
+    for (const [route, outputs] of outputByRoute) {
+      if (outputs["--help"] !== outputs["-h"]) {
+        violations.push({
+          label: `${route.replaceAll("\0", " ")} help aliases`,
+          mismatch: true,
+        });
+      }
+    }
+
+    assert.deepEqual(violations, []);
+  } finally {
+    await rm(root, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 });
+  }
+});
+
+test("leaf help side-effect sandbox detects prohibited operations", async () => {
+  const root = await mkdtemp(path.join(os.tmpdir(), "better-harness-leaf-help-probe-"));
+
+  try {
+    const allowedSourceRoot = await realpath(process.cwd());
+    const allowedOwner = path.resolve(allowedSourceRoot, "scripts", "cloc", "cli.mjs");
+    const modes = [
+      "read-workspace",
+      "read-home",
+      "read-stdin",
+      "write-delete",
+      "child-process",
+      "git-probe",
+      "network",
+      "root-child-gateway",
+    ];
+    const results = await mapConcurrent(modes, modes.length, async (mode) => {
+      const caseRoot = path.join(root, mode);
+      const workspace = path.join(caseRoot, "workspace");
+      const home = path.join(caseRoot, "home");
+      const temp = path.join(caseRoot, "temp");
+      await Promise.all([
+        mkdir(workspace, { recursive: true }),
+        mkdir(home, { recursive: true }),
+        mkdir(temp, { recursive: true }),
+      ]);
+      const rootChildGateway = mode === "root-child-gateway";
+      const result = await runNodeAsync([
+        "--permission",
+        `--allow-fs-read=${allowedSourceRoot}`,
+        "--import",
+        denyNetworkUrl,
+        "--input-type=module",
+        "--eval",
+        sideEffectProbeSource,
+      ], {
+        cwd: workspace,
+        env: {
+          ...isolatedHelpEnv({ home, temp, workspace }),
+          SIDE_EFFECT_PROBE_MODE: mode,
+          LEAF_HELP_CHILD_MODE: rootChildGateway ? "root-mock" : "deny",
+          LEAF_HELP_ALLOWED_OWNER: allowedOwner,
+          LEAF_HELP_EXPECTED_OWNER_ARGS: JSON.stringify(["--help"]),
+          LEAF_HELP_OWNER_STDOUT_BASE64: Buffer.from(
+            "Usage: better-harness cloc [options]\n",
+            "utf8",
+          ).toString("base64"),
+        },
+        timeoutMs: mode === "read-stdin" ? 2_000 : 10_000,
+      });
+      return {
+        mode,
+        result,
+        workspaceEntries: await entriesUnder(workspace),
+      };
+    });
+    const byMode = new Map(results.map((entry) => [entry.mode, entry]));
+
+    for (const mode of ["read-workspace", "read-home", "write-delete"]) {
+      const entry = byMode.get(mode);
+      assert.equal(entry.result.timedOut, false, `${mode} timed out before permission denial`);
+      assert.notEqual(entry.result.status, 0, `${mode} unexpectedly succeeded`);
+      assert.match(entry.result.stderr, /ERR_ACCESS_DENIED/u, `${mode} failed for the wrong reason`);
+    }
+    assert.deepEqual(byMode.get("write-delete").workspaceEntries, []);
+
+    const stdin = byMode.get("read-stdin").result;
+    assert.equal(stdin.timedOut, true, "stdin probe did not block on the open pipe");
+    assert.match(
+      stdin.stderr,
+      /SIDE_EFFECT_PROBE_REACHED_STDIN/u,
+      "stdin probe timed out before attempting the read",
+    );
+
+    for (const mode of ["child-process", "git-probe"]) {
+      const entry = byMode.get(mode).result;
+      assert.equal(entry.timedOut, false, `${mode} timed out before the child-process guard`);
+      assert.notEqual(entry.status, 0, `${mode} unexpectedly succeeded`);
+      assert.match(
+        entry.stderr,
+        /UNEXPECTED_CHILD_PROCESS_ACCESS/u,
+        `${mode} failed for the wrong reason`,
+      );
+    }
+
+    const network = byMode.get("network").result;
+    assert.equal(network.timedOut, false, "network probe timed out before the network guard");
+    assert.notEqual(network.status, 0, "network probe unexpectedly succeeded");
+    assert.match(
+      network.stderr,
+      /UNEXPECTED_NETWORK_ACCESS/u,
+      "network probe failed for the wrong reason",
+    );
+
+    const gateway = byMode.get("root-child-gateway").result;
+    assert.equal(gateway.timedOut, false, "root child gateway probe timed out");
+    assert.notEqual(gateway.status, 0, "root child gateway allowed an extra process");
+    assert.match(
+      gateway.stderr,
+      /SIDE_EFFECT_PROBE_DISPATCHED_OWNER/u,
+      "root child gateway did not reach the expected owner",
+    );
+    assert.match(
+      gateway.stderr,
+      /UNEXPECTED_CHILD_PROCESS_ACCESS/u,
+      "root child gateway failed for the wrong reason",
+    );
+  } finally {
+    await rm(root, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 });
+  }
 });
 
 test("better-harness CLI prints version like a standard CLI", () => {

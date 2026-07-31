@@ -170,6 +170,7 @@ function usage() {
     "       better-harness agent-lint --profile agent-assets-review --provider <qoder|codex|claude|cursor|qwen|copilot|pi|workbuddy> [--skill <path>]",
     "",
     "Parse agent instruction entrypoints and bounded local Markdown references into review evidence.",
+    "-h, --help shows this help without scanning the workspace.",
     "",
   ].join("\n");
 }
@@ -254,11 +255,11 @@ function reviewMarkdownReport(payload) {
 }
 
 export async function main(argv = process.argv.slice(2)) {
-  const options = parseArgs(argv);
-  if (options.help) {
+  if (argv.includes("--help") || argv.includes("-h")) {
     process.stdout.write(usage());
     return 0;
   }
+  const options = parseArgs(argv);
 
   const format = options.format ?? "json";
   if (!["json", "markdown", "review-markdown"].includes(format)) {

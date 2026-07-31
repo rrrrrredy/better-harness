@@ -554,7 +554,7 @@ function parseArgs(argv) {
   return args;
 }
 
-const HELP = `Usage: node scripts/harness-analysis/repair-findings-json.mjs --findings <findings.json> [--write] [--target <path>] [--json]
+const HELP = `Usage: better-harness harness repair-findings --findings <findings.json> [--write] [--target <path>] [--json]
 
 Deterministically normalize common findings.json schema drift for Better Harness reports.
 
@@ -567,11 +567,11 @@ Options:
 `;
 
 export async function main(argv = process.argv.slice(2)) {
-  const args = parseArgs(argv);
-  if (args.help) {
+  if (argv.includes("--help") || argv.includes("-h")) {
     process.stdout.write(HELP);
     return 0;
   }
+  const args = parseArgs(argv);
   if (!args.findingsPath) throw new Error("--findings is required");
 
   const findingsPath = path.resolve(args.findingsPath);

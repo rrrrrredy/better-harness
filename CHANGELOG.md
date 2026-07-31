@@ -12,6 +12,10 @@ observable behavior and compatibility, not every internal refactor.
   HTML + Markdown output the 0.4.0 host adapter already ships. A derived
   support-declaration check now requires every adapter-matrix host claiming
   portable HTML output to appear in that routing row.
+- Every registered terminal command now treats `--help` and `-h` as
+  side-effect-free discovery, identifies its canonical installed command, and
+  returns before workspace scans, host or session probes, stdin reads,
+  validation, network access, or file writes.
 
 ## 0.4.0 - 2026-07-30
 

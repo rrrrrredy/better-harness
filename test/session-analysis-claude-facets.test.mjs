@@ -378,7 +378,7 @@ test("Claude-style CLI help is local and discloses its model privacy boundary", 
   });
 
   assert.equal(result.status, 0, result.stderr);
-  assert.match(result.stdout, /Usage: session-analysis claude-facets/u);
+  assert.match(result.stdout, /Usage: better-harness session-analysis claude-facets/u);
   assert.match(result.stdout, /compact redacted session semantics are sent to the configured Codex service/u);
   assert.match(result.stdout, /does not change findings, reports, scores, or caches/u);
 });
